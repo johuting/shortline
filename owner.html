@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Front desk · Shortline</title>
+<link rel="stylesheet" href="/base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="/config.js"></script>
+<script src="/common.js"></script>
+<style>
+  .page { max-width: 980px; margin: 0 auto; padding: 20px 20px 60px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: 1fr 300px; gap: 20px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  h1 { font-size: 30px; letter-spacing: -.03em; margin: 0 0 16px; }
+  .now { padding: 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; border: 2px solid var(--go); background: var(--go-soft); }
+  .now .no { font-size: 56px; font-weight: 900; letter-spacing: -.04em; line-height: 1; }
+  .next-btn { font-size: 20px; padding: 18px 30px; }
+  .q { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; margin-top: 16px; min-height: 70px; }
+  .q span { padding: 10px 14px; border-radius: 12px; background: var(--bg); font-weight: 800; }
+  .qr { padding: 20px; text-align: center; }
+  #qr img, #qr canvas { width: 200px; height: 200px; display: block; margin: 10px auto; }
+  .sec { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 22px 0 8px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header><a href="/" class="logo"><span class="logo-mark">S</span>Shortline</a><span class="muted" style="font-weight:600">Front desk</span></header>
+  <div id="denied" class="card hidden" style="padding:22px">This front desk needs the owner link for this place.</div>
+  <div class="grid hidden" id="desk">
+    <section>
+      <div class="muted" id="ptype"></div>
+      <h1 id="pname"></h1>
+      <div class="card now">
+        <div><div class="muted" style="font-weight:700">Now serving</div><div class="no" id="now-no">–</div></div>
+        <button class="btn btn-primary next-btn" id="next">Call next →</button>
+      </div>
+      <div class="sec" id="q-title">Waiting</div>
+      <div class="card q" id="queue"></div>
+    </section>
+    <aside class="card qr">
+      <div class="sec" style="margin-top:0">Put this on your door</div>
+      <div id="qr"></div>
+      <div class="muted" style="font-size:13px">Customers scan to take a ticket</div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const placeId = Number(qs("p")), key = qs("key");
+let tickets = [], place = null;
+
+function render() {
+  const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
+  const called = tickets.filter((t) => t.status === "called").sort((a, b) => b.number - a.number)[0];
+  $("now-no").textContent = called ? `#${called.number}` : "–";
+  $("q-title").textContent = `Waiting · ${waiting.length} · about ${waiting.length * place.avg_mins} min`;
+  $("queue").innerHTML = waiting.length ? waiting.map((t) => `<span>#${t.number}</span>`).join("") : '<div class="muted">No one waiting. Customers scan your QR code to join.</div>';
+  $("next").disabled = !waiting.length;
+}
+async function load() {
+  const { data } = await db.from("tickets").select("id,number,status").eq("place_id", placeId).in("status", ["waiting", "called"]);
+  tickets = data || []; render();
+}
+$("next").onclick = async () => {
+  $("next").disabled = true;
+  const { data, error } = await db.rpc("call_next", { p_place: placeId, p_key: key });
+  if (error) return toast("Couldn't call the next person");
+  if (data && data.number) toast(`📣 #${data.number}'s phone is buzzing`);
+  load();
+};
+
+(async function boot() {
+  const [{ data: ok }, { data: p }] = await Promise.all([db.rpc("check_owner", { p_place: placeId, p_key: key || "" }), db.from("places").select("*").eq("id", placeId).maybeSingle()]);
+  if (!ok || !p) return $("denied").classList.remove("hidden");
+  place = p;
+  history.replaceState(null, "", `/owner.html?p=${placeId}&key=${encodeURIComponent(key)}`);
+  $("desk").classList.remove("hidden");
+  $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type} · ${p.address}`; $("pname").textContent = p.name;
+  new QRCode($("qr"), { text: `${location.origin}/join.html?p=${placeId}`, width: 400, height: 400, colorDark: "#121212", colorLight: "#ffffff" });
+  db.channel(`desk-${placeId}`).on("postgres_changes", { event: "*", schema: "public", table: "tickets", filter: `place_id=eq.${placeId}` }, debounce(load, 150)).subscribe();
+  load();
+})();
+</script>
+</body>
+</html>
