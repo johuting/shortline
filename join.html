@@ -19,6 +19,13 @@
   .ticket { padding: 26px 22px; text-align: center; }
   .ticket .no { font-size: 76px; font-weight: 900; letter-spacing: -.05em; line-height: 1; margin: 6px 0; }
   .ticket .pos { font-size: 20px; font-weight: 800; }
+  .fld { display:block;font-size:14px;font-weight:700;color:var(--muted);margin-bottom:6px }
+  .inp { width:100%;font:inherit;font-size:16px;padding:13px 14px;border-radius:12px;border:1.5px solid var(--line);margin-bottom:12px }
+  .party { display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-bottom:12px }
+  .party button { padding:10px 0;border-radius:10px;border:1.5px solid var(--line);background:#fff;font:inherit;font-weight:800;cursor:pointer }
+  .party button.on { background:var(--ink, #121212);color:#fff;border-color:var(--ink, #121212) }
+  .consent { display:flex;gap:10px;align-items:flex-start;font-size:15px;margin-bottom:14px;cursor:pointer }
+  .consent input { width:20px;height:20px;margin-top:1px;flex:none }
   .big-btn { width: 100%; padding: 18px; font-size: 18px; }
   .turn { position: fixed; inset: 0; background: var(--go); color: #fff; display: grid; place-items: center; text-align: center; z-index: 100; padding: 24px; animation: flash 1s ease infinite alternate; }
   .turn h1 { font-size: 46px; letter-spacing: -.03em; line-height: 1.05; margin: 0 0 10px; }
@@ -39,10 +46,15 @@
   </div>
 
   <section id="v-take">
-    <label for="phone" style="display:block;font-size:14px;font-weight:700;color:var(--muted);margin-bottom:6px">Phone number (optional)</label>
-    <input id="phone" type="tel" inputmode="tel" maxlength="20" placeholder="So they can call if you step out" style="width:100%;font:inherit;font-size:16px;padding:13px 14px;border-radius:12px;border:1.5px solid var(--line);margin-bottom:12px">
+    <label for="name" class="fld">Your name</label>
+    <input id="name" class="inp" type="text" maxlength="30" autocomplete="given-name" placeholder="So the front desk knows who you are" required>
+    <div class="fld">Party size</div>
+    <div class="party" id="party"></div>
+    <label for="phone" class="fld">Phone number (optional)</label>
+    <input id="phone" class="inp" type="tel" inputmode="tel" maxlength="20" placeholder="So they can call if you step out">
+    <label class="consent"><input type="checkbox" id="mkt"><span>Send me offers and news from <b id="mkt-place">this place</b></span></label>
     <button class="btn btn-primary big-btn" id="take">Take a ticket</button>
-    <p class="muted" style="text-align:center;font-size:14px">No sign-up. Only this place's front desk can see your number. Keep this page open and we'll buzz you when it's your turn.</p>
+    <p class="muted" style="text-align:center;font-size:14px">No sign-up. Only this place's front desk can see your name and number. Keep this page open and we'll buzz you when it's your turn.</p>
   </section>
 
   <section id="v-ticket" class="hidden">
@@ -67,7 +79,11 @@
 <script>
 const placeId = Number(qs("p"));
 const KEY = `shortline:ticket:${placeId}`;
-let place = null, tickets = [], mine = JSON.parse(localStorage.getItem(KEY) || "null"), alerted = false;
+let finished = false, place = null, tickets = [], mine = JSON.parse(localStorage.getItem(KEY) || "null"), party = 1;
+const COLS = "id,number,status,party,called_at";
+function drawParty() { $("party").innerHTML = [1,2,3,4,5,6,7,8].map((n) => `<button type="button" data-n="${n}" class="${n === party ? "on" : ""}">${n}</button>`).join(""); }
+$("party").onclick = (e) => { const n = Number(e.target.dataset.n); if (n) { party = n; drawParty(); } };
+drawParty();
 
 function show(v) { ["v-take", "v-ticket", "v-done"].forEach((x) => $(x).classList.toggle("hidden", x !== v)); }
 
@@ -84,14 +100,15 @@ function render() {
   const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
   $("s-waiting").textContent = waiting.length;
   $("s-wait").textContent = waiting.length * place.avg_mins;
-  if (!mine) return show("v-take");
+  if (!mine) return show(finished ? "v-done" : "v-take");
   const me = tickets.find((t) => t.id === mine.id);
-  if (!me || me.status === "served" || me.status === "left") { if (me) { localStorage.removeItem(KEY); mine = null; } return show(me ? "v-done" : "v-take"); }
+  if (!me || me.status === "served" || me.status === "left") { if (me) { localStorage.removeItem(KEY); mine = null; finished = true; } return show(me ? "v-done" : "v-take"); }
   show("v-ticket");
   $("my-no").textContent = `#${me.number}`;
   if (me.status === "called") {
     $("my-pos").innerHTML = '<span class="g">It\'s your turn!</span>'; $("my-eta").textContent = "Head to the counter now.";
-    if (!alerted) { alerted = true; $("turn-no").textContent = `#${me.number}`; $("turn").classList.remove("hidden"); beep(); document.title = "🔔 YOUR TURN · Shortline"; }
+    // Alert on first call, and again whenever the desk re-buzzes (called_at moves forward)
+    if (me.called_at && me.called_at !== mine.seen) { mine.seen = me.called_at; localStorage.setItem(KEY, JSON.stringify(mine)); $("turn-no").textContent = `#${me.number}`; $("turn").classList.remove("hidden"); beep(); document.title = "🔔 YOUR TURN · Shortline"; }
     return;
   }
   const ahead = waiting.findIndex((t) => t.id === me.id);
@@ -102,26 +119,27 @@ function render() {
 async function load() {
   const [{ data: p }, { data: t }] = await Promise.all([
     db.from("places").select("*").eq("id", placeId).maybeSingle(),
-    db.from("tickets").select("id,number,status").eq("place_id", placeId).in("status", ["waiting", "called"]),
+    db.from("tickets").select(COLS).eq("place_id", placeId).in("status", ["waiting", "called"]),
   ]);
   if (!p) { $("ptype").textContent = "We couldn't find that place."; return; }
   place = p; tickets = t || [];
   if (mine && !tickets.some((x) => x.id === mine.id)) {
-    const { data: m } = await db.from("tickets").select("id,number,status").eq("id", mine.id).maybeSingle();
+    const { data: m } = await db.from("tickets").select(COLS).eq("id", mine.id).maybeSingle();
     if (m) tickets.push(m);
   }
-  $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type}`; $("pname").textContent = p.name; $("paddr").textContent = p.address;
+  $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type}`; $("pname").textContent = p.name; $("mkt-place").textContent = p.name; $("paddr").textContent = p.address;
   document.title = `${p.name} · Shortline`;
   render();
 }
 
 $("take").onclick = async () => {
+  const name = $("name").value.trim().slice(0, 30);
+  if (!name) { $("name").focus(); return toast("Please add your name."); }
   $("take").disabled = true;
-  const phone = $("phone").value.trim();
-  const { data, error } = phone ? await db.rpc("join_queue_with_phone", { p_place: placeId, p_phone: phone }) : await db.rpc("join_queue", { p_place: placeId });
+  const { data, error } = await db.rpc("join_queue_full", { p_place: placeId, p_name: name, p_phone: $("phone").value.trim(), p_party: party, p_marketing_ok: $("mkt").checked });
   $("take").disabled = false;
   if (error) return toast("Couldn't take a ticket. Try again.");
-  mine = { id: data.id }; localStorage.setItem(KEY, JSON.stringify(mine));
+  finished = false; mine = { id: data.id }; localStorage.setItem(KEY, JSON.stringify(mine));
   tickets.push(data); render();
   toast(`You're #${data.number}. Keep this page open.`);
 };

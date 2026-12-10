@@ -21,6 +21,13 @@
   .q { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; margin-top: 16px; min-height: 70px; }
   .q > div { padding: 10px 14px; border-radius: 12px; background: var(--bg); font-weight: 800; display: flex; gap: 10px; align-items: center; }
   .q a { font-weight: 700; font-size: 13px; text-decoration: none; color: var(--accent); }
+  .q.list { display: block; }
+  .q .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 12px; background: var(--bg); margin-bottom: 8px; }
+  .row .who { flex: 1; min-width: 140px; } .row .who b { font-size: 18px; margin-right: 6px; } .row .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .serving .row { background: #fff; }
+  .set { padding: 18px; margin-top: 20px; text-align: left; }
+  .set label { display: block; font-size: 13px; font-weight: 700; color: var(--muted); margin: 10px 0 4px; }
+  .set input, .set select { width: 100%; font: inherit; font-size: 15px; padding: 9px 11px; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; }
   .qr { padding: 20px; text-align: center; }
   #qr img, #qr canvas { width: 200px; height: 200px; display: block; margin: 10px auto; }
   .sec { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 22px 0 8px; }
@@ -28,7 +35,7 @@
 </head>
 <body>
 <div class="page">
-  <header><a href="/" class="logo"><span class="logo-mark">S</span>Shortline</a><span class="muted" style="font-weight:600">Front desk</span></header>
+  <header><a href="/" class="logo"><span class="logo-mark">S</span>Shortline</a><span style="display:flex;gap:12px;align-items:center"><a class="btn btn-ghost btn-sm hidden" id="cust-link" href="#">👥 Customers</a><span class="muted" style="font-weight:600">Front desk</span></span></header>
   <div id="denied" class="card hidden" style="padding:22px">This front desk needs the owner link for this place.</div>
   <div class="grid hidden" id="desk">
     <section>
@@ -37,14 +44,23 @@
       <div class="card now">
         <div><div class="muted" style="font-weight:700">Now serving</div><div class="no" id="now-no">–</div></div>
         <button class="btn btn-primary next-btn" id="next">Call next →</button>
+        <div class="q list serving" id="serving" style="width:100%;padding:0;margin:0;min-height:0"></div>
       </div>
       <div class="sec" id="q-title">Waiting</div>
-      <div class="card q" id="queue"></div>
+      <div class="card q list" id="queue"></div>
     </section>
     <aside class="card qr">
       <div class="sec" style="margin-top:0">Put this on your door</div>
       <div id="qr"></div>
       <div class="muted" style="font-size:13px">Customers scan to take a ticket</div>
+      <form class="set" id="settings" style="border-top:1px solid var(--line);margin-top:20px;padding:14px 0 0">
+        <div class="sec" style="margin-top:0">Settings</div>
+        <label for="s-name">Business name</label><input id="s-name" maxlength="40" required>
+        <label for="s-type">Category</label><select id="s-type"></select>
+        <label for="s-avg">Average minutes per person</label><input id="s-avg" type="number" min="1" max="60" required>
+        <label for="s-pin">New PIN (4–8 digits, blank = keep)</label><input id="s-pin" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" autocomplete="off">
+        <button class="btn btn-dark btn-sm" style="margin-top:12px;width:100%">Save</button>
+      </form>
     </aside>
   </div>
 </div>
@@ -54,14 +70,46 @@
 const placeId = Number(qs("p")), key = qs("key");
 let tickets = [], place = null;
 
+const tel = (p) => p ? `<a class="btn btn-ghost btn-sm" href="tel:${esc(p.replace(/ /g, ""))}">📞 ${esc(p)}</a>` : "";
+const who = (t) => `<div class="who"><b>#${t.number}</b>${t.name ? esc(t.name) : '<span class="muted">No name</span>'} <span class="muted">👥 ${t.party || 1}</span></div>`;
 function render() {
   const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
-  const called = tickets.filter((t) => t.status === "called").sort((a, b) => b.number - a.number)[0];
-  $("now-no").innerHTML = called ? `#${called.number}${called.phone ? ` <a class="btn btn-ghost btn-sm" style="font-size:14px;vertical-align:middle" href="tel:${esc(called.phone.replace(/ /g, ""))}">📞 Call ${esc(called.phone)}</a>` : ""}` : "–";
+  const called = tickets.filter((t) => t.status === "called").sort((a, b) => b.number - a.number);
+  $("now-no").textContent = called.length ? called.map((t) => `#${t.number}`).join(" ") : "–";
+  $("serving").innerHTML = called.map((t) => `<div class="row">${who(t)}<div class="acts">${tel(t.phone)}
+    <button class="btn btn-go btn-sm" data-act="desk_done" data-id="${t.id}">✓ Done</button>
+    <button class="btn btn-ghost btn-sm" data-act="desk_alert" data-id="${t.id}">📣 Alert again</button>
+    <button class="btn btn-ghost btn-sm" data-act="desk_no_show" data-id="${t.id}">No-show</button></div></div>`).join("");
   $("q-title").textContent = `Waiting · ${waiting.length} · about ${waiting.length * place.avg_mins} min`;
-  $("queue").innerHTML = waiting.length ? waiting.map((t) => `<div>#${t.number}${t.phone ? `<a href="tel:${esc(t.phone.replace(/ /g, ""))}">📞 ${esc(t.phone)}</a>` : ""}</div>`).join("") : '<div class="muted">No one waiting. Customers scan your QR code to join.</div>';
+  $("queue").innerHTML = waiting.length ? waiting.map((t) => `<div class="row">${who(t)}<div class="acts">${tel(t.phone)}
+    <button class="btn btn-ghost btn-sm" data-act="desk_alert" data-id="${t.id}">📣 Alert</button>
+    <button class="btn btn-ghost btn-sm" data-act="desk_no_show" data-id="${t.id}" title="Remove from the line">✕</button></div></div>`).join("") : '<div class="muted">No one waiting. Customers scan your QR code to join.</div>';
   $("next").disabled = !waiting.length;
 }
+const DONE_MSG = { desk_done: "Marked done", desk_alert: "📣 Their phone is buzzing", desk_no_show: "Removed" };
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  if (b.dataset.act === "desk_no_show" && !confirm("Remove this person from the line?")) return;
+  b.disabled = true;
+  const { error } = await db.rpc(b.dataset.act, { p_place: placeId, p_key: key, p_ticket: b.dataset.id });
+  b.disabled = false;
+  toast(error ? "That didn't work. Try again." : DONE_MSG[b.dataset.act]);
+  load();
+});
+function fillSettings() {
+  $("s-type").innerHTML = TYPES.map((t) => `<option ${t === place.type ? "selected" : ""}>${esc(t)}</option>`).join("");
+  $("s-name").value = place.name; $("s-avg").value = place.avg_mins; $("s-pin").value = "";
+}
+$("settings").onsubmit = async (e) => {
+  e.preventDefault();
+  const pin = $("s-pin").value.trim();
+  if (pin && !/^[0-9]{4,8}$/.test(pin)) return toast("PIN must be 4–8 digits");
+  const { data, error } = await db.rpc("desk_settings", { p_place: placeId, p_key: key, p_name: $("s-name").value.trim(), p_type: $("s-type").value, p_avg_mins: Number($("s-avg").value), p_pin: pin });
+  if (error || !data) return toast("Couldn't save settings");
+  place = data; fillSettings();
+  $("ptype").textContent = `${ICON[place.type] || "🏪"} ${place.type} · ${place.address}`; $("pname").textContent = place.name;
+  render(); toast(pin ? "Saved. New PIN is set." : "Saved");
+};
 async function load() {
   const { data } = await db.rpc("desk_tickets", { p_place: placeId, p_key: key });
   tickets = data || []; render();
@@ -80,7 +128,8 @@ $("next").onclick = async () => {
   place = p;
   history.replaceState(null, "", `/owner.html?p=${placeId}&key=${encodeURIComponent(key)}`);
   $("desk").classList.remove("hidden");
-  $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type} · ${p.address}`; $("pname").textContent = p.name;
+  $("cust-link").href = `/customers.html?p=${placeId}&key=${encodeURIComponent(key)}`; $("cust-link").classList.remove("hidden");
+  $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type} · ${p.address}`; $("pname").textContent = p.name; fillSettings();
   new QRCode($("qr"), { text: `${location.origin}/join.html?p=${placeId}`, width: 400, height: 400, colorDark: "#121212", colorLight: "#ffffff" });
   db.channel(`desk-${placeId}`).on("postgres_changes", { event: "*", schema: "public", table: "tickets", filter: `place_id=eq.${placeId}` }, debounce(load, 150)).subscribe();
   load();
