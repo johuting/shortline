@@ -31,6 +31,10 @@
   .turn h1 { font-size: 46px; letter-spacing: -.03em; line-height: 1.05; margin: 0 0 10px; }
   .turn .no { font-size: 96px; font-weight: 900; letter-spacing: -.05em; }
   @keyframes flash { from { background: var(--go); } to { background: #0b7a43; } }
+  .svcs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .svcs button { padding: 12px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: 15px; cursor: pointer; text-align: left; }
+  .svcs button span { display: block; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .svcs button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 </style>
 </head>
 <body>
@@ -48,8 +52,10 @@
   <section id="v-take">
     <label for="name" class="fld">Your name</label>
     <input id="name" class="inp" type="text" maxlength="30" autocomplete="given-name" placeholder="So the front desk knows who you are" required>
+    <div id="svc-box" class="hidden"><div class="fld">Service</div><div class="svcs" id="svcs"></div></div>
     <div class="fld">Party size</div>
     <div class="party" id="party"></div>
+    <div class="muted" id="visit" style="font-size:14px;font-weight:600;margin-top:8px"></div>
     <label for="phone" class="fld">Phone number (optional)</label>
     <input id="phone" class="inp" type="tel" inputmode="tel" maxlength="20" placeholder="So they can call if you step out">
     <label class="consent"><input type="checkbox" id="mkt"><span>Send me offers and news from <b id="mkt-place">this place</b></span></label>
@@ -80,9 +86,21 @@
 const placeId = Number(qs("p"));
 const KEY = `shortline:ticket:${placeId}`;
 let finished = false, place = null, tickets = [], mine = JSON.parse(localStorage.getItem(KEY) || "null"), party = 1;
-const COLS = "id,number,status,party,called_at";
+const COLS = "id,number,status,party,called_at,mins,service_name";
+let services = [], service = null;
+// Minutes a ticket takes: its service time (or the place's average) times party size
+const dur = (t) => (t.mins || place.avg_mins) * (t.party || 1);
+// Minutes left for whoever is being served now
+const leftNow = () => Math.max(0, ...tickets.filter((t) => t.status === "called" && t.called_at).map((t) => Math.ceil((new Date(t.called_at).getTime() + dur(t) * 60000 - Date.now()) / 60000)));
+function drawServices() {
+  $("svc-box").classList.toggle("hidden", !services.length);
+  $("svcs").innerHTML = services.map((x) => `<button type="button" data-s="${x.id}" class="${service && service.id === x.id ? "on" : ""}">${esc(x.name)}<span>${x.mins} min${party > 1 ? ` × ${party}` : ""}</span></button>`).join("");
+  const m = (service ? service.mins : place ? place.avg_mins : 0) * party;
+  $("visit").textContent = service ? `Your visit: ${service.name}, about ${m} min${party > 1 ? ` for ${party} people` : ""}` : "";
+}
+$("svcs").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; service = services.find((x) => x.id === Number(b.dataset.s)); drawServices(); };
 function drawParty() { $("party").innerHTML = [1,2,3,4,5,6,7,8].map((n) => `<button type="button" data-n="${n}" class="${n === party ? "on" : ""}">${n}</button>`).join(""); }
-$("party").onclick = (e) => { const n = Number(e.target.dataset.n); if (n) { party = n; drawParty(); } };
+$("party").onclick = (e) => { const n = Number(e.target.dataset.n); if (n) { party = n; drawParty(); drawServices(); } };
 drawParty();
 
 function show(v) { ["v-take", "v-ticket", "v-done"].forEach((x) => $(x).classList.toggle("hidden", x !== v)); }
@@ -100,7 +118,7 @@ function render() {
   const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
   const people = (list) => list.reduce((n, t) => n + (t.party || 1), 0);
   $("s-waiting").textContent = people(waiting);
-  $("s-wait").textContent = people(waiting) * place.avg_mins;
+  $("s-wait").textContent = leftNow() + waiting.reduce((n, t) => n + dur(t), 0);
   if (!mine) return show(finished ? "v-done" : "v-take");
   const me = tickets.find((t) => t.id === mine.id);
   if (!me || me.status === "served" || me.status === "left") { if (me) { localStorage.removeItem(KEY); mine = null; finished = true; } return show(me ? "v-done" : "v-take"); }
@@ -114,15 +132,18 @@ function render() {
   }
   const ahead = waiting.findIndex((t) => t.id === me.id);
   $("my-pos").textContent = ahead === 0 ? "You're next" : `${ahead} ahead of you`;
-  const peopleAhead = people(waiting.slice(0, ahead));
-  $("my-eta").textContent = `About ${peopleAhead * place.avg_mins + Math.round(place.avg_mins / 2)} min${peopleAhead !== ahead ? ` (${peopleAhead} people ahead)` : ""}`;
+  const before = waiting.slice(0, ahead), peopleAhead = people(before);
+  const eta = leftNow() + before.reduce((n, t) => n + dur(t), 0);
+  $("my-eta").innerHTML = `${eta === 0 ? "Any moment now" : `About ${eta} min`}${peopleAhead !== ahead ? ` (${peopleAhead} people ahead)` : ""}${me.service_name ? `<br>Your visit: ${esc(me.service_name)}, ${dur(me)} min` : ""}`;
 }
 
 async function load() {
-  const [{ data: p }, { data: t }] = await Promise.all([
+  const [{ data: p }, { data: t }, { data: sv }] = await Promise.all([
     db.from("places").select("*").eq("id", placeId).maybeSingle(),
     db.from("tickets").select(COLS).eq("place_id", placeId).in("status", ["waiting", "called"]),
+    db.from("services").select("id,name,mins").eq("place_id", placeId).order("sort"),
   ]);
+  services = sv || [];
   if (!p) { $("ptype").textContent = "We couldn't find that place."; return; }
   place = p; tickets = t || [];
   if (mine && !tickets.some((x) => x.id === mine.id)) {
@@ -131,14 +152,17 @@ async function load() {
   }
   $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type}`; $("pname").textContent = p.name; $("mkt-place").textContent = p.name; $("paddr").textContent = p.address;
   document.title = `${p.name} · Shortline`;
+  drawServices();
   render();
 }
 
 $("take").onclick = async () => {
   const name = $("name").value.trim().slice(0, 30);
   if (!name) { $("name").focus(); return toast("Please add your name."); }
+  if (services.length && !service) return toast("Pick a service so we can work out your wait.");
   $("take").disabled = true;
-  const { data, error } = await db.rpc("join_queue_full", { p_place: placeId, p_name: name, p_phone: $("phone").value.trim(), p_party: party, p_marketing_ok: $("mkt").checked });
+  const args = { p_place: placeId, p_name: name, p_phone: $("phone").value.trim(), p_party: party, p_marketing_ok: $("mkt").checked };
+  const { data, error } = service ? await db.rpc("join_queue_service", { ...args, p_service: service.id }) : await db.rpc("join_queue_full", args);
   $("take").disabled = false;
   if (error) return toast("Couldn't take a ticket. Try again.");
   finished = false; mine = { id: data.id }; localStorage.setItem(KEY, JSON.stringify(mine));

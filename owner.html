@@ -31,6 +31,13 @@
   .qr { padding: 20px; text-align: center; }
   #qr img, #qr canvas { width: 200px; height: 200px; display: block; margin: 10px auto; }
   .sec { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 22px 0 8px; }
+  .svc-row { display: grid; grid-template-columns: 1fr 70px 30px; gap: 6px; margin-bottom: 6px; }
+  .svc-row input { padding: 8px 10px !important; font-size: 14px !important; margin: 0 !important; }
+  .svc-row button { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 16px; }
+  .svc-tag { font-size: 13px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 99px; margin-left: 4px; }
+  .timer { font-size: 13px; font-weight: 700; margin-top: 2px; }
+  .due { animation: due 1s ease infinite alternate; }
+  @keyframes due { from { box-shadow: 0 0 0 0 rgba(59,91,253,.5); } to { box-shadow: 0 0 0 10px rgba(59,91,253,0); } }
 </style>
 </head>
 <body>
@@ -61,6 +68,12 @@
         <label for="s-pin">New PIN (4–8 digits, blank = keep)</label><input id="s-pin" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" autocomplete="off">
         <button class="btn btn-dark btn-sm" style="margin-top:12px;width:100%">Save</button>
       </form>
+      <div style="border-top:1px solid var(--line);margin-top:20px;padding-top:14px">
+        <div class="sec" style="margin-top:0">Services and times</div>
+        <p class="muted" style="font-size:13px;margin:0 0 8px">Minutes per person. Customers pick one when they join, and waits use it.</p>
+        <div id="svc-rows"></div>
+        <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn btn-ghost btn-sm" id="svc-add">＋ Add</button><button type="button" class="btn btn-dark btn-sm" id="svc-save" style="flex:1">Save services</button></div>
+      </div>
     </aside>
   </div>
 </div>
@@ -71,17 +84,25 @@ const placeId = Number(qs("p")), key = qs("key");
 let tickets = [], place = null;
 
 const tel = (p) => p ? `<a class="btn btn-ghost btn-sm" href="tel:${esc(p.replace(/ /g, ""))}">📞 ${esc(p)}</a>` : "";
-const who = (t) => `<div class="who"><b>#${t.number}</b>${t.name ? esc(t.name) : '<span class="muted">No name</span>'} <span class="muted">👥 ${t.party || 1}</span></div>`;
+const dur = (t) => (t.mins || place.avg_mins) * (t.party || 1);
+const minsLeft = (t) => Math.ceil((new Date(t.called_at).getTime() + dur(t) * 60000 - Date.now()) / 60000);
+const svc = (t) => `<span class="svc-tag">${esc(t.service_name || "Visit")} · ${t.mins || place.avg_mins} min${(t.party || 1) > 1 ? ` × ${t.party}` : ""}</span>`;
+const who = (t, timer) => `<div class="who"><b>#${t.number}</b>${t.name ? esc(t.name) : '<span class="muted">No name</span>'} <span class="muted">👥 ${t.party || 1}</span> ${svc(t)}${timer && t.called_at ? (() => { const m = minsLeft(t); return `<div class="timer ${m <= 0 ? "r" : "g"}">${m > 0 ? `⏱ ${m} min left` : "⏱ Time's up"}</div>`; })() : ""}</div>`;
 function render() {
   const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
   const called = tickets.filter((t) => t.status === "called").sort((a, b) => b.number - a.number);
   $("now-no").textContent = called.length ? called.map((t) => `#${t.number}`).join(" ") : "–";
-  $("serving").innerHTML = called.map((t) => `<div class="row">${who(t)}<div class="acts">${tel(t.phone)}
+  $("serving").innerHTML = called.map((t) => `<div class="row">${who(t, true)}<div class="acts">${tel(t.phone)}
     <button class="btn btn-go btn-sm" data-act="desk_done" data-id="${t.id}">✓ Done</button>
     <button class="btn btn-ghost btn-sm" data-act="desk_alert" data-id="${t.id}">📣 Alert again</button>
     <button class="btn btn-ghost btn-sm" data-act="desk_no_show" data-id="${t.id}">No-show</button></div></div>`).join("");
   const people = waiting.reduce((n, t) => n + (t.party || 1), 0);
-  $("q-title").textContent = `Waiting · ${waiting.length} ${waiting.length === 1 ? "group" : "groups"}, ${people} ${people === 1 ? "person" : "people"} · about ${people * place.avg_mins} min`;
+  const leftNow = Math.max(0, ...called.filter((t) => t.called_at).map(minsLeft));
+  $("q-title").textContent = `Waiting · ${waiting.length} ${waiting.length === 1 ? "group" : "groups"}, ${people} ${people === 1 ? "person" : "people"} · about ${leftNow + waiting.reduce((n, t) => n + dur(t), 0)} min`;
+  // When the current service should be finished, nudge the desk to call the next person
+  const due = waiting.length && (!called.length || leftNow <= 0);
+  $("next").classList.toggle("due", !!due);
+  $("next").textContent = due && called.length ? "Time's up · Call next →" : "Call next →";
   $("queue").innerHTML = waiting.length ? waiting.map((t) => `<div class="row">${who(t)}<div class="acts">${tel(t.phone)}
     <button class="btn btn-ghost btn-sm" data-act="desk_alert" data-id="${t.id}">📣 Alert</button>
     <button class="btn btn-ghost btn-sm" data-act="desk_no_show" data-id="${t.id}" title="Remove from the line">✕</button></div></div>`).join("") : '<div class="muted">No one waiting. Customers scan your QR code to join.</div>';
@@ -111,6 +132,21 @@ $("settings").onsubmit = async (e) => {
   $("ptype").textContent = `${ICON[place.type] || "🏪"} ${place.type} · ${place.address}`; $("pname").textContent = place.name;
   render(); toast(pin ? "Saved. New PIN is set." : "Saved");
 };
+// ---------- Services ----------
+let services = [];
+function drawSvc() {
+  $("svc-rows").innerHTML = services.map((x, i) => `<div class="svc-row"><input data-i="${i}" data-f="name" value="${esc(x.name)}" placeholder="e.g. Haircut" maxlength="30"><input data-i="${i}" data-f="mins" type="number" min="1" max="240" value="${x.mins}"><button type="button" data-del="${i}" title="Remove">✕</button></div>`).join("") || '<div class="muted" style="font-size:13px">No services yet: everyone gets the average time.</div>';
+}
+$("svc-rows").oninput = (e) => { const i = e.target.dataset.i; if (i != null) services[i][e.target.dataset.f] = e.target.value; };
+$("svc-rows").onclick = (e) => { const i = e.target.dataset.del; if (i != null) { services.splice(Number(i), 1); drawSvc(); } };
+$("svc-add").onclick = () => { services.push({ name: "", mins: 10 }); drawSvc(); };
+$("svc-save").onclick = async () => {
+  const list = services.filter((x) => String(x.name).trim()).map((x) => ({ name: String(x.name).trim(), mins: String(Math.round(Number(x.mins) || 10)) }));
+  const { error } = await db.rpc("desk_save_services", { p_place: placeId, p_key: key, p_services: list });
+  toast(error ? "Couldn't save services" : "Services saved"); loadSvc();
+};
+async function loadSvc() { const { data } = await db.from("services").select("name,mins").eq("place_id", placeId).order("sort"); services = data || []; drawSvc(); }
+
 async function load() {
   const { data } = await db.rpc("desk_tickets", { p_place: placeId, p_key: key });
   tickets = data || []; render();
@@ -132,6 +168,7 @@ $("next").onclick = async () => {
   $("cust-link").href = `/customers.html?p=${placeId}&key=${encodeURIComponent(key)}`; $("cust-link").classList.remove("hidden");
   $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type} · ${p.address}`; $("pname").textContent = p.name; fillSettings();
   new QRCode($("qr"), { text: `${location.origin}/join.html?p=${placeId}`, width: 400, height: 400, colorDark: "#121212", colorLight: "#ffffff" });
+  loadSvc(); setInterval(() => tickets.length && render(), 20000);
   db.channel(`desk-${placeId}`).on("postgres_changes", { event: "*", schema: "public", table: "tickets", filter: `place_id=eq.${placeId}` }, debounce(load, 150)).subscribe();
   load();
 })();
