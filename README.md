@@ -1,8 +1,13 @@
 # Shortline
 
-Every line in Toronto, before you leave home. Built at Supabase Builder Day Toronto, 10 December 2026.
+**Skip the wait. Keep the customer.** Built at Supabase Builder Day Toronto, 10 December 2026.
 
-Live wait times for walk-in places (barbers, clinics, food trucks, repair shops) on one map. Pick the shortest line, take a ticket from your phone, and get buzzed when it's your turn. No app, no sign-up.
+Long lines cost walk-in businesses customers: people see the line and walk away, and the business never knows. They cost customers their day: standing around instead of getting on with things.
+
+Shortline puts live wait times for Toronto's barbers, clinics, food trucks and other walk-in places on one map.
+
+- **For customers:** see every line before you leave home, take a ticket from your phone, get on with your day, and get buzzed when it's your turn. No app, no sign-up.
+- **For businesses:** stop losing walk-aways. See who's coming, how many people and when, so you can plan your time. Call or text people who stepped out, and invite customers back (only those who opted in to offers).
 
 ## How it uses Supabase
 - **Database:** places, anonymous tickets and a `place_waits` view that works out each place's live wait.

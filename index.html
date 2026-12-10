@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shortline · Every line in Toronto, live</title>
-<meta name="description" content="Live wait times for barbers, clinics and food trucks in Toronto. Pick the shortest line and join it from your phone.">
+<title>Shortline · Skip the wait, keep the customer</title>
+<meta name="description" content="Long lines cost businesses customers and cost people their day. Shortline puts live wait times for Toronto's barbers, clinics and food trucks on one map: customers join from their phone and get on with their day, and businesses see who's coming and plan their time.">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -28,6 +28,9 @@
   }
   main.no-map { grid-template-columns: 1fr; } main.no-map #map { display: none; }
   h1 { font-size: 30px; letter-spacing: -.03em; line-height: 1.1; margin: 0 0 6px; }
+  .benefits { display: grid; gap: 8px; }
+  .benefits div { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: 14px; line-height: 1.4; }
+  .benefits b { display: block; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); margin-bottom: 2px; }
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 18px 0; }
   .tile { padding: 14px 16px; }
   .tile .v { font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
@@ -98,8 +101,12 @@
     </div>
   </div>
   <aside>
-    <h1>Every line in Toronto, before you leave home</h1>
-    <p class="muted" style="margin:0">Live waits at barbers, clinics and food trucks. Pick the shortest, take a ticket from your phone, and get buzzed when it's your turn.</p>
+    <h1>Skip the wait. Keep the customer.</h1>
+    <p class="muted" style="margin:0 0 14px">Live wait times for Toronto's barbers, clinics and food trucks, on one map.</p>
+    <div class="benefits">
+      <div><b>For you</b><span>See every line before you leave home. Take a ticket from your phone, get on with your day, and we'll buzz you when it's your turn.</span></div>
+      <div><b>For businesses</b><span>Stop losing people who see a long line and walk away. Know who's coming, how many, and when, so you can plan your time. Then invite them back.</span></div>
+    </div>
     <div class="tiles">
       <div class="card tile"><div class="v" id="t-people">0</div><div class="l">people waiting nearby</div></div>
       <div class="card tile"><div class="v" id="t-short">–</div><div class="l" id="t-short-l">shortest wait</div></div>
