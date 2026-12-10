@@ -39,8 +39,10 @@
   </div>
 
   <section id="v-take">
+    <label for="phone" style="display:block;font-size:14px;font-weight:700;color:var(--muted);margin-bottom:6px">Phone number (optional)</label>
+    <input id="phone" type="tel" inputmode="tel" maxlength="20" placeholder="So they can call if you step out" style="width:100%;font:inherit;font-size:16px;padding:13px 14px;border-radius:12px;border:1.5px solid var(--line);margin-bottom:12px">
     <button class="btn btn-primary big-btn" id="take">Take a ticket</button>
-    <p class="muted" style="text-align:center;font-size:14px">No sign-up and no name needed. Keep this page open and we'll buzz you when it's your turn.</p>
+    <p class="muted" style="text-align:center;font-size:14px">No sign-up. Only this place's front desk can see your number. Keep this page open and we'll buzz you when it's your turn.</p>
   </section>
 
   <section id="v-ticket" class="hidden">
@@ -115,7 +117,8 @@ async function load() {
 
 $("take").onclick = async () => {
   $("take").disabled = true;
-  const { data, error } = await db.rpc("join_queue", { p_place: placeId });
+  const phone = $("phone").value.trim();
+  const { data, error } = phone ? await db.rpc("join_queue_with_phone", { p_place: placeId, p_phone: phone }) : await db.rpc("join_queue", { p_place: placeId });
   $("take").disabled = false;
   if (error) return toast("Couldn't take a ticket. Try again.");
   mine = { id: data.id }; localStorage.setItem(KEY, JSON.stringify(mine));

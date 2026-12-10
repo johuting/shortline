@@ -32,6 +32,9 @@
   .tile { padding: 14px 16px; }
   .tile .v { font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
   .tile .l { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .cats { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 10px; scrollbar-width: none; }
+  .cats button { flex: none; padding: 8px 12px; border-radius: 999px; border: 1.5px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .cats button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
   .sort { display: flex; gap: 6px; margin-bottom: 12px; }
   .sort button { flex: 1; padding: 10px 0; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
   .sort button.on { border-color: var(--ink); background: var(--ink); color: #fff; }
@@ -82,7 +85,7 @@
   <div class="wrap">
     <a href="/" class="logo"><span class="logo-mark">S</span>Shortline</a>
     <div class="hdr-mid hide-sm"><span class="live-dot"></span>Live wait times <span class="muted">· Downtown Toronto</span></div>
-    <span class="muted hide-sm" style="font-size:13px;font-weight:600">Built on Supabase</span>
+    <a class="btn btn-dark btn-sm" href="/list.html">List your business</a>
   </div>
 </header>
 
@@ -101,6 +104,7 @@
       <div class="card tile"><div class="v" id="t-people">0</div><div class="l">people waiting nearby</div></div>
       <div class="card tile"><div class="v" id="t-short">–</div><div class="l" id="t-short-l">shortest wait</div></div>
     </div>
+    <div class="cats" id="cats"></div>
     <div class="sort">
       <button data-sort="wait" class="on">⏱ Shortest wait</button>
       <button data-sort="near">📍 Near me</button>
@@ -113,6 +117,7 @@
 
 <script>
 const TORONTO = [43.65, -79.395];
+let cat = "All", allPlaces = [];
 let places = [], prev = {}, markers = {}, map = null, selected = null, sortBy = "wait", me = null;
 
 const waitText = (m) => m === 0 ? "No wait" : `${m} min`;
@@ -212,9 +217,19 @@ function locate(btn) {
 async function load() {
   const { data, error } = await db.from("place_waits").select("id,name,type,lat,lng,address,avg_mins,demo,waiting,wait_mins");
   if (error) { $("list").innerHTML = `<div class="card err">Couldn't load wait times. Retrying…</div>`; return; }
-  places = data;
-  drawPins(); renderList(); fitOnce();
-  prev = Object.fromEntries(places.map((p) => [p.id, p.wait_mins]));
+  allPlaces = data;
+  applyCat();
+  prev = Object.fromEntries(allPlaces.map((p) => [p.id, p.wait_mins]));
+}
+function renderCats() {
+  const present = TYPES.filter((t) => allPlaces.some((p) => p.type === t));
+  $("cats").innerHTML = ["All", ...present].map((t) => `<button data-c="${t}" class="${t === cat ? "on" : ""}">${t === "All" ? "All" : `${ICON[t]} ${t}`} <span class="muted">${t === "All" ? allPlaces.length : allPlaces.filter((p) => p.type === t).length}</span></button>`).join("");
+}
+$("cats").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; cat = b.dataset.c; applyCat(); };
+function applyCat() {
+  places = cat === "All" ? allPlaces : allPlaces.filter((p) => p.type === cat);
+  if (map) for (const id of Object.keys(markers)) if (!places.some((p) => p.id === Number(id))) { map.removeLayer(markers[id]); delete markers[id]; }
+  renderCats(); drawPins(); renderList(); fitOnce();
 }
 const reload = debounce(load, 250);
 db.channel("tickets").on("postgres_changes", { event: "*", schema: "public", table: "tickets" }, reload).subscribe();

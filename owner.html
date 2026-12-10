@@ -19,7 +19,8 @@
   .now .no { font-size: 56px; font-weight: 900; letter-spacing: -.04em; line-height: 1; }
   .next-btn { font-size: 20px; padding: 18px 30px; }
   .q { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; margin-top: 16px; min-height: 70px; }
-  .q span { padding: 10px 14px; border-radius: 12px; background: var(--bg); font-weight: 800; }
+  .q > div { padding: 10px 14px; border-radius: 12px; background: var(--bg); font-weight: 800; display: flex; gap: 10px; align-items: center; }
+  .q a { font-weight: 700; font-size: 13px; text-decoration: none; color: var(--accent); }
   .qr { padding: 20px; text-align: center; }
   #qr img, #qr canvas { width: 200px; height: 200px; display: block; margin: 10px auto; }
   .sec { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 22px 0 8px; }
@@ -56,13 +57,13 @@ let tickets = [], place = null;
 function render() {
   const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
   const called = tickets.filter((t) => t.status === "called").sort((a, b) => b.number - a.number)[0];
-  $("now-no").textContent = called ? `#${called.number}` : "–";
+  $("now-no").innerHTML = called ? `#${called.number}${called.phone ? ` <a class="btn btn-ghost btn-sm" style="font-size:14px;vertical-align:middle" href="tel:${esc(called.phone.replace(/ /g, ""))}">📞 Call ${esc(called.phone)}</a>` : ""}` : "–";
   $("q-title").textContent = `Waiting · ${waiting.length} · about ${waiting.length * place.avg_mins} min`;
-  $("queue").innerHTML = waiting.length ? waiting.map((t) => `<span>#${t.number}</span>`).join("") : '<div class="muted">No one waiting. Customers scan your QR code to join.</div>';
+  $("queue").innerHTML = waiting.length ? waiting.map((t) => `<div>#${t.number}${t.phone ? `<a href="tel:${esc(t.phone.replace(/ /g, ""))}">📞 ${esc(t.phone)}</a>` : ""}</div>`).join("") : '<div class="muted">No one waiting. Customers scan your QR code to join.</div>';
   $("next").disabled = !waiting.length;
 }
 async function load() {
-  const { data } = await db.from("tickets").select("id,number,status").eq("place_id", placeId).in("status", ["waiting", "called"]);
+  const { data } = await db.rpc("desk_tickets", { p_place: placeId, p_key: key });
   tickets = data || []; render();
 }
 $("next").onclick = async () => {

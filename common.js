@@ -1,6 +1,7 @@
 // Shared by every page: the Supabase client and small helpers.
 const db = supabase.createClient(SHORTLINE.url, SHORTLINE.anonKey);
-const ICON = { Barber: "💈", Salon: "💇", Clinic: "🩺", "Food truck": "🌮", "Repair shop": "📱", Other: "🏪" };
+const ICON = { Barber: "💈", Salon: "💇", Clinic: "🩺", Pharmacy: "💊", Restaurant: "🍽️", "Food truck": "🌮", Cafe: "☕", "Repair shop": "📱", Bank: "🏦", "Government office": "🏛️", "Car service": "🚗", Other: "🏪" };
+const TYPES = Object.keys(ICON);
 const $ = (id) => document.getElementById(id);
 const qs = (k) => new URLSearchParams(location.search).get(k);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
