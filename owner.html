@@ -80,7 +80,8 @@ function render() {
     <button class="btn btn-go btn-sm" data-act="desk_done" data-id="${t.id}">✓ Done</button>
     <button class="btn btn-ghost btn-sm" data-act="desk_alert" data-id="${t.id}">📣 Alert again</button>
     <button class="btn btn-ghost btn-sm" data-act="desk_no_show" data-id="${t.id}">No-show</button></div></div>`).join("");
-  $("q-title").textContent = `Waiting · ${waiting.length} · about ${waiting.length * place.avg_mins} min`;
+  const people = waiting.reduce((n, t) => n + (t.party || 1), 0);
+  $("q-title").textContent = `Waiting · ${waiting.length} ${waiting.length === 1 ? "group" : "groups"}, ${people} ${people === 1 ? "person" : "people"} · about ${people * place.avg_mins} min`;
   $("queue").innerHTML = waiting.length ? waiting.map((t) => `<div class="row">${who(t)}<div class="acts">${tel(t.phone)}
     <button class="btn btn-ghost btn-sm" data-act="desk_alert" data-id="${t.id}">📣 Alert</button>
     <button class="btn btn-ghost btn-sm" data-act="desk_no_show" data-id="${t.id}" title="Remove from the line">✕</button></div></div>`).join("") : '<div class="muted">No one waiting. Customers scan your QR code to join.</div>';

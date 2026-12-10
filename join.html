@@ -98,8 +98,9 @@ function beep() {
 function render() {
   if (!place) return;
   const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
-  $("s-waiting").textContent = waiting.length;
-  $("s-wait").textContent = waiting.length * place.avg_mins;
+  const people = (list) => list.reduce((n, t) => n + (t.party || 1), 0);
+  $("s-waiting").textContent = people(waiting);
+  $("s-wait").textContent = people(waiting) * place.avg_mins;
   if (!mine) return show(finished ? "v-done" : "v-take");
   const me = tickets.find((t) => t.id === mine.id);
   if (!me || me.status === "served" || me.status === "left") { if (me) { localStorage.removeItem(KEY); mine = null; finished = true; } return show(me ? "v-done" : "v-take"); }
@@ -113,7 +114,8 @@ function render() {
   }
   const ahead = waiting.findIndex((t) => t.id === me.id);
   $("my-pos").textContent = ahead === 0 ? "You're next" : `${ahead} ahead of you`;
-  $("my-eta").textContent = `About ${ahead * place.avg_mins + Math.round(place.avg_mins / 2)} min`;
+  const peopleAhead = people(waiting.slice(0, ahead));
+  $("my-eta").textContent = `About ${peopleAhead * place.avg_mins + Math.round(place.avg_mins / 2)} min${peopleAhead !== ahead ? ` (${peopleAhead} people ahead)` : ""}`;
 }
 
 async function load() {
