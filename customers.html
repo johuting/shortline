@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your customers · Shortline</title>
+<link rel="stylesheet" href="/base.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="/config.js"></script>
+<script src="/common.js"></script>
+<style>
+  .page { max-width: 900px; margin: 0 auto; padding: 20px 20px 60px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; gap: 10px; }
+  h1 { font-size: 30px; letter-spacing: -.03em; margin: 0 0 4px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0; }
+  .stat { padding: 14px 16px; } .stat b { display: block; font-size: 28px; letter-spacing: -.03em; } .stat span { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .n { font-weight: 800; } .m { font-size: 13px; color: var(--muted); }
+  .tag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--go-soft); color: var(--go); margin-left: 6px; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  textarea { width: 100%; font: inherit; font-size: 15px; padding: 12px; border-radius: 12px; border: 1.5px solid var(--line); min-height: 70px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header><a href="/" class="logo"><span class="logo-mark">S</span>Shortline</a><a class="btn btn-ghost btn-sm" id="back">← Front desk</a></header>
+  <div id="denied" class="card hidden" style="padding:22px">Sign in on the <a href="/business.html">business page</a> first.</div>
+  <div id="main" class="hidden">
+    <div class="muted" style="font-weight:700">Your customers</div>
+    <h1 id="pname"></h1>
+    <div class="stats">
+      <div class="card stat"><b id="s-all">0</b><span>customers</span></div>
+      <div class="card stat"><b id="s-back">0</b><span>came back</span></div>
+      <div class="card stat"><b id="s-ok">0</b><span>happy to hear from you</span></div>
+    </div>
+    <div class="card" style="padding:16px;margin-bottom:16px">
+      <label for="msg" style="font-size:14px;font-weight:700;color:var(--muted)">Message for the "Text" button</label>
+      <textarea id="msg"></textarea>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Offers and news only go to people who ticked "send me offers" when they joined. Anyone can get a thank-you about their own visit.</p>
+    </div>
+    <div class="card" id="list"></div>
+  </div>
+</div>
+<script>
+const placeId = Number(qs("p")), key = qs("key");
+const ago = (ts) => { const m = Math.round((Date.now() - new Date(ts)) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+(async () => {
+  const [{ data: p }, { data: rows, error }] = await Promise.all([db.from("places").select("name").eq("id", placeId).maybeSingle(), db.rpc("desk_customers", { p_place: placeId, p_key: key || "" })]);
+  if (error || !p) return $("denied").classList.remove("hidden");
+  $("main").classList.remove("hidden");
+  $("back").href = `/owner.html?p=${placeId}&key=${encodeURIComponent(key)}`;
+  $("pname").textContent = p.name;
+  $("msg").value = `Thanks for visiting ${p.name} today! How was it? Reply and let us know.`;
+  $("s-all").textContent = rows.length;
+  $("s-back").textContent = rows.filter((c) => c.visits > 1).length;
+  $("s-ok").textContent = rows.filter((c) => c.marketing_ok).length;
+  const render = () => $("list").innerHTML = rows.length ? rows.map((c) => {
+    const tel = c.phone ? c.phone.replace(/[^0-9+]/g, "") : "";
+    return `<div class="row"><div><div class="n">${esc(c.name || "No name")}${c.marketing_ok ? '<span class="tag">Offers OK</span>' : ""}</div>
+      <div class="m">${c.phone ? esc(c.phone) + " · " : ""}${c.visits} visit${c.visits === 1 ? "" : "s"} · last ${ago(c.last_seen)}</div></div>
+      <div class="acts">${tel ? `<a class="btn btn-ghost btn-sm" href="tel:${tel}">📞 Call</a><a class="btn btn-primary btn-sm" href="sms:${tel}?&body=${encodeURIComponent($("msg").value)}">💬 Text</a>` : '<span class="m">No phone</span>'}</div></div>`;
+  }).join("") : '<div style="padding:30px;text-align:center" class="muted">No customers yet. They appear here when they take a ticket.</div>';
+  render();
+  $("msg").oninput = debounce(render, 300);
+})();
+</script>
+</body>
+</html>
