@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Take a ticket · Shortline</title>
+<title>Join or book · Shortline</title>
 <link rel="stylesheet" href="/base.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/config.js"></script>
@@ -35,6 +35,15 @@
   .svcs button { padding: 12px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: 15px; cursor: pointer; text-align: left; }
   .svcs button span { display: block; font-size: 13px; color: var(--muted); font-weight: 600; }
   .svcs button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 4px; margin-bottom: 16px; }
+  .modes button { padding: 11px 6px; border: 0; border-radius: 10px; background: none; font: inherit; font-weight: 800; font-size: 15px; cursor: pointer; color: var(--muted); }
+  .modes button.on { background: var(--ink); color: #fff; }
+  .modes button:disabled { opacity: .35; cursor: not-allowed; }
+  .days { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; scrollbar-width: none; }
+  .days button { flex: none; padding: 9px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .days button.on, .slots button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; max-height: 210px; overflow-y: auto; }
+  .slots button { padding: 10px 0; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -52,21 +61,36 @@
 
   <section id="v-closed" class="hidden">
     <div class="card ticket"><div class="pos">Closed right now</div><div class="muted" id="closed-msg"></div>
-    <a class="btn btn-primary" style="margin-top:14px" href="/">See what's open</a></div>
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="btn btn-primary" id="book-instead">📅 Book a time</button><a class="btn btn-ghost" href="/">See what's open</a></div></div>
   </section>
 
   <section id="v-take">
+    <div class="modes" id="modes"><button type="button" data-m="now">🚶 Join the line now</button><button type="button" data-m="book">📅 Book a time</button></div>
     <label for="name" class="fld">Your name</label>
     <input id="name" class="inp" type="text" maxlength="30" autocomplete="given-name" placeholder="So the front desk knows who you are" required>
     <div id="svc-box" class="hidden"><div class="fld">Service</div><div class="svcs" id="svcs"></div></div>
     <div class="fld">Party size</div>
     <div class="party" id="party"></div>
-    <div class="muted" id="visit" style="font-size:14px;font-weight:600;margin-top:8px"></div>
-    <label for="phone" class="fld">Phone number (optional)</label>
+    <div class="muted" id="visit" style="font-size:14px;font-weight:600;margin:8px 0 12px"></div>
+    <div id="book-box" class="hidden">
+      <div class="fld">Day</div><div class="days" id="days"></div>
+      <div class="fld">Time</div><div class="slots" id="slots"></div>
+    </div>
+    <label for="phone" class="fld" id="phone-label">Phone number (optional)</label>
     <input id="phone" class="inp" type="tel" inputmode="tel" maxlength="20" placeholder="So they can call if you step out">
     <label class="consent"><input type="checkbox" id="mkt"><span>Send me offers and news from <b id="mkt-place">this place</b></span></label>
     <button class="btn btn-primary big-btn" id="take">Take a ticket</button>
     <p class="muted" style="text-align:center;font-size:14px">No sign-up. Only this place's front desk can see your name and number. Keep this page open and we'll buzz you when it's your turn.</p>
+  </section>
+
+  <section id="v-booked" class="hidden">
+    <div class="card ticket">
+      <div class="muted" style="font-weight:700">📅 You're booked</div>
+      <div class="pos" id="bk-when" style="font-size:24px;margin:8px 0 4px"></div>
+      <div class="muted" id="bk-what"></div>
+      <p class="muted" style="font-size:14px;margin:14px 0 0">Show up at your time and tell the front desk your name. When they check you in, this page turns into your live ticket and buzzes you.</p>
+    </div>
+    <button class="btn btn-ghost" style="width:100%;margin-top:14px" id="bk-cancel">Cancel booking</button>
   </section>
 
   <section id="v-ticket" class="hidden">
@@ -92,7 +116,16 @@
 const placeId = Number(qs("p"));
 const KEY = `shortline:ticket:${placeId}`;
 let finished = false, place = null, tickets = [], mine = JSON.parse(localStorage.getItem(KEY) || "null"), party = 1;
-const COLS = "id,number,status,party,called_at,mins,service_name";
+const COLS = "id,number,status,party,called_at,mins,service_name,priority";
+const BKEY = `shortline:booking:${placeId}`, TZ = "America/Toronto";
+let mode = qs("book") ? "book" : "now", day = null, slot = null, upcoming = [], myBooking = JSON.parse(localStorage.getItem(BKEY) || "null"), myBk = null;
+// Dates in Toronto: "YYYY-MM-DD" for today + n days
+const tDate = (n) => { const [y, m, d] = new Date().toLocaleDateString("en-CA", { timeZone: TZ }).split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const dayLabel = (n, iso) => n === 0 ? "Today" : n === 1 ? "Tomorrow" : new Date(iso + "T12:00:00Z").toLocaleDateString("en-CA", { timeZone: "UTC", weekday: "short", day: "numeric" });
+const tTime = (ts) => new Date(ts).toLocaleTimeString("en-CA", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+const tWhen = (ts) => new Date(ts).toLocaleString("en-CA", { timeZone: TZ, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+// Minutes of bookings due to start within the next `mins` minutes (they go ahead of walk-ins)
+const bookedWithin = (mins) => upcoming.filter((b) => { const t = new Date(b.starts_at).getTime(); return t >= Date.now() - 15 * 60000 && t < Date.now() + mins * 60000; }).reduce((n, b) => n + b.mins * b.party, 0);
 let services = [], service = null;
 // Minutes a ticket takes: its service time (or the place's average) times party size
 const dur = (t) => (t.mins || place.avg_mins) * (t.party || 1);
@@ -104,12 +137,42 @@ function drawServices() {
   const m = (service ? service.mins : place ? place.avg_mins : 0) * party;
   $("visit").textContent = service ? `Your visit: ${service.name}, about ${m} min${party > 1 ? ` for ${party} people` : ""}` : "";
 }
-$("svcs").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; service = services.find((x) => x.id === Number(b.dataset.s)); drawServices(); };
+$("svcs").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; service = services.find((x) => x.id === Number(b.dataset.s)); drawServices(); if (mode === "book") loadSlots(); };
 function drawParty() { $("party").innerHTML = [1,2,3,4,5,6,7,8].map((n) => `<button type="button" data-n="${n}" class="${n === party ? "on" : ""}">${n}</button>`).join(""); }
-$("party").onclick = (e) => { const n = Number(e.target.dataset.n); if (n) { party = n; drawParty(); drawServices(); } };
+$("party").onclick = (e) => { const n = Number(e.target.dataset.n); if (n) { party = n; drawParty(); drawServices(); if (mode === "book") loadSlots(); } };
 drawParty();
 
-function show(v) { ["v-take", "v-ticket", "v-done", "v-closed"].forEach((x) => $(x).classList.toggle("hidden", x !== v)); }
+// ---------- Booking ----------
+function setMode(m) {
+  mode = m;
+  $("modes").querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.m === m); if (b.dataset.m === "now") b.disabled = !!place && !place.is_open; });
+  $("book-box").classList.toggle("hidden", m !== "book");
+  $("phone-label").textContent = m === "book" ? "Phone number (needed for bookings)" : "Phone number (optional)";
+  if (m === "book") { if (!day) day = tDate(place && place.is_open ? 0 : 1); drawDays(); loadSlots(); }
+  drawTakeBtn(); render();
+}
+$("modes").onclick = (e) => { const b = e.target.closest("button"); if (b && !b.disabled) setMode(b.dataset.m); };
+$("book-instead").onclick = () => setMode("book");
+function drawDays() { $("days").innerHTML = [0, 1, 2, 3, 4, 5, 6].map((n) => { const iso = tDate(n); return `<button type="button" data-d="${iso}" class="${iso === day ? "on" : ""}">${dayLabel(n, iso)}</button>`; }).join(""); }
+$("days").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; day = b.dataset.d; slot = null; drawDays(); loadSlots(); };
+async function loadSlots() {
+  if (!place || mode !== "book") return;
+  const { data } = await db.rpc("available_slots", { p_place: placeId, p_day: day, p_mins: service ? service.mins : place.avg_mins, p_party: party });
+  const list = (data || []).map((r) => r.starts_at);
+  if (slot && !list.some((x) => new Date(x).getTime() === new Date(slot).getTime())) slot = null;
+  $("slots").innerHTML = list.length ? list.map((x) => `<button type="button" data-t="${x}" class="${slot && new Date(slot).getTime() === new Date(x).getTime() ? "on" : ""}">${tTime(x)}</button>`).join("") : '<div class="muted" style="grid-column:1/-1;font-size:14px">No free times on this day. Try another day.</div>';
+  drawTakeBtn();
+}
+$("slots").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; slot = b.dataset.t; $("slots").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); drawTakeBtn(); };
+function drawTakeBtn() { $("take").textContent = mode === "book" ? (slot ? `Book ${tWhen(slot)}` : "Pick a time") : "Take a ticket"; }
+function saveBooking(v) { myBooking = v; if (v) localStorage.setItem(BKEY, JSON.stringify(v)); else localStorage.removeItem(BKEY); }
+$("bk-cancel").onclick = async () => {
+  if (!confirm("Cancel this booking?")) return;
+  await db.rpc("cancel_booking", { p_booking: myBooking.id });
+  saveBooking(null); myBk = null; toast("Booking cancelled"); load();
+};
+
+function show(v) { ["v-take", "v-ticket", "v-done", "v-closed", "v-booked"].forEach((x) => $(x).classList.toggle("hidden", x !== v)); }
 
 function beep() {
   try {
@@ -121,12 +184,18 @@ function beep() {
 
 function render() {
   if (!place) return;
-  const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
+  const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => (b.priority - a.priority) || a.number - b.number);
   const people = (list) => list.reduce((n, t) => n + (t.party || 1), 0);
   $("s-waiting").textContent = people(waiting);
-  $("s-wait").textContent = leftNow() + waiting.reduce((n, t) => n + dur(t), 0);
+  const q = leftNow() + waiting.reduce((n, t) => n + dur(t), 0);
+  $("s-wait").textContent = q + bookedWithin(q);
   if (!place.is_open && !mine) { $("s-waiting").textContent = "–"; $("s-wait").textContent = "–"; }
-  if (!mine) return show(finished ? "v-done" : place.is_open ? "v-take" : "v-closed");
+  if (!mine && myBooking && myBk && myBk.status === "booked") {
+    $("bk-when").textContent = tWhen(myBk.starts_at);
+    $("bk-what").textContent = `${myBk.service_name || "Visit"} · ${myBk.mins * myBk.party} min${myBk.party > 1 ? ` for ${myBk.party} people` : ""}`;
+    return show("v-booked");
+  }
+  if (!mine) return show(finished ? "v-done" : place.is_open || mode === "book" ? "v-take" : "v-closed");
   const me = tickets.find((t) => t.id === mine.id);
   if (!me || me.status === "served" || me.status === "left") { if (me) { localStorage.removeItem(KEY); mine = null; finished = true; } return show(me ? "v-done" : "v-take"); }
   show("v-ticket");
@@ -140,7 +209,8 @@ function render() {
   const ahead = waiting.findIndex((t) => t.id === me.id);
   $("my-pos").textContent = ahead === 0 ? "You're next" : `${ahead} ahead of you`;
   const before = waiting.slice(0, ahead), peopleAhead = people(before);
-  const eta = leftNow() + before.reduce((n, t) => n + dur(t), 0);
+  const e0 = leftNow() + before.reduce((n, t) => n + dur(t), 0);
+  const eta = me.priority ? e0 : e0 + bookedWithin(e0);
   $("my-eta").innerHTML = `${eta === 0 ? "Any moment now" : `About ${eta} min`}${peopleAhead !== ahead ? ` (${peopleAhead} people ahead)` : ""}${me.service_name ? `<br>Your visit: ${esc(me.service_name)}, ${dur(me)} min` : ""}`;
 }
 
@@ -151,6 +221,15 @@ async function load() {
     db.from("services").select("id,name,mins").eq("place_id", placeId).order("sort"),
   ]);
   services = sv || [];
+  const { data: up } = await db.from("bookings").select("starts_at,mins,party").eq("place_id", placeId).eq("status", "booked")
+    .gte("starts_at", new Date(Date.now() - 15 * 60000).toISOString()).lt("starts_at", new Date(Date.now() + 12 * 3600000).toISOString());
+  upcoming = up || [];
+  if (myBooking) {
+    const { data: b } = await db.from("bookings").select("id,starts_at,mins,party,status,service_name,ticket_id").eq("id", myBooking.id).maybeSingle();
+    myBk = b;
+    if (!b || b.status === "cancelled" || b.status === "no_show") { if (b) toast(b.status === "cancelled" ? "Your booking was cancelled." : "Your booking was marked as missed."); saveBooking(null); myBk = null; }
+    else if (b.status === "checked_in" && b.ticket_id) { mine = { id: b.ticket_id }; localStorage.setItem(KEY, JSON.stringify(mine)); saveBooking(null); myBk = null; finished = false; }
+  }
   if (!p) { $("ptype").textContent = "We couldn't find that place."; return; }
   place = p; tickets = t || [];
   if (mine && !tickets.some((x) => x.id === mine.id)) {
@@ -162,13 +241,24 @@ async function load() {
   $("closed-msg").textContent = `${p.name} opens at ${hhmm(p.opens)}. Tickets open again then.`;
   document.title = `${p.name} · Shortline`;
   drawServices();
-  render();
+  setMode(mode);
 }
 
 $("take").onclick = async () => {
   const name = $("name").value.trim().slice(0, 30);
   if (!name) { $("name").focus(); return toast("Please add your name."); }
   if (services.length && !service) return toast("Pick a service so we can work out your wait.");
+  if (mode === "book") {
+    if (!slot) return toast("Pick a time.");
+    if (!$("phone").value.trim()) { $("phone").focus(); return toast("Add a phone number so they can reach you about your booking."); }
+    $("take").disabled = true;
+    const { data, error } = await db.rpc("book_slot", { p_place: placeId, p_starts: slot, p_service: service ? service.id : null, p_party: party, p_name: name, p_phone: $("phone").value.trim(), p_mkt: $("mkt").checked });
+    $("take").disabled = false;
+    if (error) { if (/Slot taken/.test(error.message)) { slot = null; loadSlots(); return toast("Someone just took that time. Pick another."); } return toast("Couldn't book. Try again."); }
+    saveBooking({ id: data.id }); myBk = data; slot = null;
+    toast(`Booked for ${tWhen(data.starts_at)}`); render();
+    return;
+  }
   $("take").disabled = true;
   const args = { p_place: placeId, p_name: name, p_phone: $("phone").value.trim(), p_party: party, p_marketing_ok: $("mkt").checked };
   const { data, error } = service ? await db.rpc("join_queue_service", { ...args, p_service: service.id }) : await db.rpc("join_queue_full", args);
@@ -182,6 +272,7 @@ $("leave").onclick = async () => { if (!confirm("Leave the line?")) return; awai
 $("ok").onclick = () => $("turn").classList.add("hidden");
 
 db.channel(`place-${placeId}`).on("postgres_changes", { event: "*", schema: "public", table: "tickets", filter: `place_id=eq.${placeId}` }, debounce(load, 150)).subscribe();
+db.channel(`bookings-${placeId}`).on("postgres_changes", { event: "*", schema: "public", table: "bookings", filter: `place_id=eq.${placeId}` }, debounce(() => { load(); }, 200)).subscribe();
 setInterval(load, 10000);
 load();
 </script>

@@ -74,7 +74,7 @@
   .leaflet-popup-content { margin: 16px 18px; font: inherit; font-size: 14px; min-width: 210px; }
   .pop .n { font-weight: 800; font-size: 17px; }
   .pop .big { font-size: 30px; font-weight: 800; letter-spacing: -.03em; margin: 8px 0 2px; }
-  .pop .btns { display: flex; gap: 8px; margin-top: 12px; }
+  .pop .btns { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .pop .btn { padding: 10px 14px; font-size: 14px; flex: 1; white-space: nowrap; }
   .leaflet-container a.btn-primary { color: #fff; }
   .qr-float { position: absolute; left: 16px; bottom: 26px; z-index: 500; padding: 14px; text-align: center; width: 178px; }
@@ -154,7 +154,7 @@ const popupHtml = (p) => `<div class="pop"><div class="n">${esc(p.name)}</div>
   <div class="muted">${esc(p.type)} · ${esc(p.address)}${me ? ` · ${distText(p)}` : ""}</div>
   <div class="big ${lvl(p)}" ${p.is_open ? "" : 'style="color:#8a8680"'}>${p.is_open ? waitText(p.wait_mins) : "Closed"}</div>
   <div class="muted">${p.is_open ? (p.waiting ? `${p.waiting} waiting` : "No one waiting") + ` · open until ${hhmm(p.closes)}` : `Opens ${hhmm(p.opens)} · hours ${hours(p)}`}</div>
-  <div class="btns">${p.is_open ? `<a class="btn btn-primary" href="/join.html?p=${p.id}">Take a ticket</a>` : ""}
+  <div class="btns">${p.is_open ? `<a class="btn btn-primary" href="/join.html?p=${p.id}">Take a ticket</a>` : ""}<a class="btn ${p.is_open ? "btn-ghost" : "btn-primary"}" href="/join.html?p=${p.id}&book=1">📅 Book</a>
   <a class="btn btn-ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}">Directions</a></div></div>`;
 const icon = (p, bump) => L.divIcon({ className: "pin-wrap", html: pinHtml(p, bump), iconSize: [0, 0] });
 
