@@ -43,11 +43,17 @@
   <div class="muted" id="ptype">Loading…</div>
   <div class="place-name" id="pname"></div>
   <div class="muted" id="paddr"></div>
+  <div class="muted" id="phours" style="font-size:14px;font-weight:600;margin-top:2px"></div>
 
   <div class="stats">
     <div class="card stat"><b id="s-waiting">0</b><span>waiting now</span></div>
     <div class="card stat"><b id="s-wait">0</b><span>min wait</span></div>
   </div>
+
+  <section id="v-closed" class="hidden">
+    <div class="card ticket"><div class="pos">Closed right now</div><div class="muted" id="closed-msg"></div>
+    <a class="btn btn-primary" style="margin-top:14px" href="/">See what's open</a></div>
+  </section>
 
   <section id="v-take">
     <label for="name" class="fld">Your name</label>
@@ -103,7 +109,7 @@ function drawParty() { $("party").innerHTML = [1,2,3,4,5,6,7,8].map((n) => `<but
 $("party").onclick = (e) => { const n = Number(e.target.dataset.n); if (n) { party = n; drawParty(); drawServices(); } };
 drawParty();
 
-function show(v) { ["v-take", "v-ticket", "v-done"].forEach((x) => $(x).classList.toggle("hidden", x !== v)); }
+function show(v) { ["v-take", "v-ticket", "v-done", "v-closed"].forEach((x) => $(x).classList.toggle("hidden", x !== v)); }
 
 function beep() {
   try {
@@ -119,7 +125,7 @@ function render() {
   const people = (list) => list.reduce((n, t) => n + (t.party || 1), 0);
   $("s-waiting").textContent = people(waiting);
   $("s-wait").textContent = leftNow() + waiting.reduce((n, t) => n + dur(t), 0);
-  if (!mine) return show(finished ? "v-done" : "v-take");
+  if (!mine) return show(finished ? "v-done" : place.is_open ? "v-take" : "v-closed");
   const me = tickets.find((t) => t.id === mine.id);
   if (!me || me.status === "served" || me.status === "left") { if (me) { localStorage.removeItem(KEY); mine = null; finished = true; } return show(me ? "v-done" : "v-take"); }
   show("v-ticket");
@@ -139,7 +145,7 @@ function render() {
 
 async function load() {
   const [{ data: p }, { data: t }, { data: sv }] = await Promise.all([
-    db.from("places").select("*").eq("id", placeId).maybeSingle(),
+    db.from("place_waits").select("*").eq("id", placeId).maybeSingle(),
     db.from("tickets").select(COLS).eq("place_id", placeId).in("status", ["waiting", "called"]),
     db.from("services").select("id,name,mins").eq("place_id", placeId).order("sort"),
   ]);
@@ -151,6 +157,8 @@ async function load() {
     if (m) tickets.push(m);
   }
   $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type}`; $("pname").textContent = p.name; $("mkt-place").textContent = p.name; $("paddr").textContent = p.address;
+  $("phours").innerHTML = `Today, ${todayLabel()} · ${p.is_open ? `<span class="g">Open</span> until ${hhmm(p.closes)}` : `<span class="r">Closed</span> · hours ${hhmm(p.opens)}–${hhmm(p.closes)}`}`;
+  $("closed-msg").textContent = `${p.name} opens at ${hhmm(p.opens)}. Tickets open again then.`;
   document.title = `${p.name} · Shortline`;
   drawServices();
   render();
@@ -164,7 +172,7 @@ $("take").onclick = async () => {
   const args = { p_place: placeId, p_name: name, p_phone: $("phone").value.trim(), p_party: party, p_marketing_ok: $("mkt").checked };
   const { data, error } = service ? await db.rpc("join_queue_service", { ...args, p_service: service.id }) : await db.rpc("join_queue_full", args);
   $("take").disabled = false;
-  if (error) return toast("Couldn't take a ticket. Try again.");
+  if (error) { if (/Closed/.test(error.message)) { load(); return toast("Sorry, they've just closed for today."); } return toast("Couldn't take a ticket. Try again."); }
   finished = false; mine = { id: data.id }; localStorage.setItem(KEY, JSON.stringify(mine));
   tickets.push(data); render();
   toast(`You're #${data.number}. Keep this page open.`);

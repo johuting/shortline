@@ -39,6 +39,7 @@
     <div><label for="name">Business name</label><input id="name" required maxlength="40" placeholder="e.g. Queen West Cuts"></div>
     <div><label>Category</label><div class="types" id="types"></div></div>
     <div><label for="avg">Average minutes per customer</label><input id="avg" type="number" min="1" max="60" value="10"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label for="opens">Opens</label><input id="opens" type="time" value="09:00" required></div><div><label for="closes">Closes</label><input id="closes" type="time" value="19:00" required></div></div>
     <div>
       <label>Where's your door?</label>
       <div id="pick"></div>
@@ -79,8 +80,9 @@ $("form").onsubmit = async (e) => {
   e.preventDefault();
   const err = (m) => { $("err").textContent = m; $("err").classList.remove("hidden"); };
   if (!loc) return err("Tap the map where your door is, or use your location.");
+  if ($("opens").value === $("closes").value) return err("Opening and closing times must be different.");
   $("go").disabled = true;
-  const { data, error } = await db.rpc("create_place", { p_name: $("name").value, p_type: type, p_lat: loc.lat, p_lng: loc.lng, p_address: $("addr").value, p_avg_mins: Number($("avg").value) });
+  const { data, error } = await db.rpc("create_place", { p_name: $("name").value, p_type: type, p_lat: loc.lat, p_lng: loc.lng, p_address: $("addr").value, p_avg_mins: Number($("avg").value), p_opens: $("opens").value, p_closes: $("closes").value });
   $("go").disabled = false;
   if (error || !data || !data[0]) return err("Couldn't create your listing. Try again.");
   const link = `${location.origin}/owner.html?p=${data[0].id}&key=${data[0].owner_key}`;

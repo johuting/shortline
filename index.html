@@ -28,6 +28,7 @@
   }
   main.no-map { grid-template-columns: 1fr; } main.no-map #map { display: none; }
   h1 { font-size: 30px; letter-spacing: -.03em; line-height: 1.1; margin: 0 0 6px; }
+  .today-line { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
   .benefits { display: grid; gap: 8px; }
   .benefits div { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: 14px; line-height: 1.4; }
   .benefits b { display: block; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); margin-bottom: 2px; }
@@ -59,6 +60,8 @@
     box-shadow: 0 2px 8px rgba(0,0,0,.25); border: 2px solid #fff; cursor: pointer; }
   .pin::after { content: ""; position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); border: 7px solid transparent; border-bottom: 0; }
   .pin small { font-size: 12px; font-weight: 700; opacity: .9; }
+  .pin.x { background: #8a8680; } .pin.x::after { border-top-color: #8a8680; }
+  .place.closed { opacity: .6; }
   .pin.g { background: var(--go); } .pin.a { background: var(--amber); } .pin.r { background: var(--red); }
   .pin.g::after { border-top-color: var(--go); } .pin.a::after { border-top-color: var(--amber); } .pin.r::after { border-top-color: var(--red); }
   .pin.sel { outline: 3px solid var(--ink); }
@@ -87,7 +90,7 @@
 <header>
   <div class="wrap">
     <a href="/" class="logo"><span class="logo-mark">S</span>Shortline</a>
-    <div class="hdr-mid hide-sm"><span class="live-dot"></span>Live wait times <span class="muted">· Downtown Toronto</span></div>
+    <div class="hdr-mid hide-sm"><span class="live-dot"></span>Today, <span id="today"></span> <span class="muted">· Live · Downtown Toronto</span></div>
     <div style="display:flex;gap:8px"><a class="btn btn-ghost btn-sm hide-sm" href="/business.html">Business sign-in</a><a class="btn btn-dark btn-sm" href="/list.html">List your business</a></div>
   </div>
 </header>
@@ -101,6 +104,7 @@
     </div>
   </div>
   <aside>
+    <div class="today-line"><span class="live-dot"></span> Today, <span id="today2"></span> · live</div>
     <h1>Skip the wait. Keep the customer.</h1>
     <p class="muted" style="margin:0 0 14px">Live wait times for Toronto's barbers, clinics and food trucks, on one map.</p>
     <div class="benefits">
@@ -128,6 +132,9 @@ let cat = "All", allPlaces = [];
 let places = [], prev = {}, markers = {}, map = null, selected = null, sortBy = "wait", me = null;
 
 const waitText = (m) => m === 0 ? "No wait" : `${m} min`;
+const hours = (p) => `${hhmm(p.opens)}–${hhmm(p.closes)}`;
+// Closed places go grey and sort to the bottom
+const lvl = (p) => p.is_open ? level(p.wait_mins) : "x";
 function km(a, b) {
   const R = 6371, rad = Math.PI / 180, dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
@@ -142,12 +149,12 @@ function initMap() {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, className: "tiles-layer",
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
 }
-const pinHtml = (p, bump) => `<div class="pin ${level(p.wait_mins)}${selected === p.id ? " sel" : ""}${bump ? " bump" : ""}"><span class="e">${ICON[p.type] || "🏪"}</span>${p.wait_mins === 0 ? "Now" : `${p.wait_mins}<small>min</small>`}</div>`;
+const pinHtml = (p, bump) => `<div class="pin ${lvl(p)}${selected === p.id ? " sel" : ""}${bump ? " bump" : ""}"><span class="e">${ICON[p.type] || "🏪"}</span>${!p.is_open ? "Closed" : p.wait_mins === 0 ? "Now" : `${p.wait_mins}<small>min</small>`}</div>`;
 const popupHtml = (p) => `<div class="pop"><div class="n">${esc(p.name)}</div>
   <div class="muted">${esc(p.type)} · ${esc(p.address)}${me ? ` · ${distText(p)}` : ""}</div>
-  <div class="big ${level(p.wait_mins)}">${waitText(p.wait_mins)}</div>
-  <div class="muted">${p.waiting ? `${p.waiting} waiting` : "No one waiting"}</div>
-  <div class="btns"><a class="btn btn-primary" href="/join.html?p=${p.id}">Take a ticket</a>
+  <div class="big ${lvl(p)}" ${p.is_open ? "" : 'style="color:#8a8680"'}>${p.is_open ? waitText(p.wait_mins) : "Closed"}</div>
+  <div class="muted">${p.is_open ? (p.waiting ? `${p.waiting} waiting` : "No one waiting") + ` · open until ${hhmm(p.closes)}` : `Opens ${hhmm(p.opens)} · hours ${hours(p)}`}</div>
+  <div class="btns">${p.is_open ? `<a class="btn btn-primary" href="/join.html?p=${p.id}">Take a ticket</a>` : ""}
   <a class="btn btn-ghost" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}">Directions</a></div></div>`;
 const icon = (p, bump) => L.divIcon({ className: "pin-wrap", html: pinHtml(p, bump), iconSize: [0, 0] });
 
@@ -160,7 +167,8 @@ function drawPins() {
       m = markers[p.id] = L.marker([p.lat, p.lng], { icon: icon(p) }).addTo(map);
       m.bindPopup("", { offset: [0, -40], autoPanPadding: [20, 20] });
       m.on("click", () => select(p.id, false));
-    } else if (changed) m.setIcon(icon(p, true));
+    } else if (changed || m._open !== p.is_open) m.setIcon(icon(p, changed));
+    m._open = p.is_open;
     const html = popupHtml(p);
     if (m._html !== html) { m._html = html; m.setPopupContent(html); }
   }
@@ -189,18 +197,19 @@ document.addEventListener("pointerup", () => { if (!pressing) return; pressing =
 function renderList() {
   if (pressing) { pending = true; return; }
   pending = false;
-  const list = [...places].sort(sortBy === "near" && me ? (a, b) => km(me, a) - km(me, b) : (a, b) => a.wait_mins - b.wait_mins || a.name.localeCompare(b.name));
+  const list = [...places].sort((a, b) => (b.is_open - a.is_open) || (sortBy === "near" && me ? km(me, a) - km(me, b) : a.wait_mins - b.wait_mins || a.name.localeCompare(b.name)));
   $("list").innerHTML = list.map((p) => {
     const was = prev[p.id];
     const flash = was != null && was !== p.wait_mins ? (p.wait_mins > was ? " flash-up" : " flash-down") : "";
-    return `<div class="card place${selected === p.id ? " sel" : ""}${flash}" data-id="${p.id}">
+    return `<div class="card place${selected === p.id ? " sel" : ""}${flash}${p.is_open ? "" : " closed"}" data-id="${p.id}">
       <div class="ic">${ICON[p.type] || "🏪"}</div>
       <div><div class="n">${esc(p.name)}</div><div class="m">${esc(p.type)} · ${me ? distText(p) : esc(p.address)}</div>
-        <div class="m">${p.waiting ? `${p.waiting} waiting` : "No one waiting"}</div></div>
-      <div class="w"><b class="${level(p.wait_mins)}">${p.wait_mins === 0 ? "Now" : p.wait_mins}</b><span>${p.wait_mins === 0 ? "walk in" : "min wait"}</span></div></div>`;
+        <div class="m">${p.is_open ? `${p.waiting ? `${p.waiting} waiting` : "No one waiting"} · until ${hhmm(p.closes)}` : `Closed · opens ${hhmm(p.opens)}`}</div></div>
+      <div class="w">${p.is_open ? `<b class="${level(p.wait_mins)}">${p.wait_mins === 0 ? "Now" : p.wait_mins}</b><span>${p.wait_mins === 0 ? "walk in" : "min wait"}</span>` : '<b style="color:#8a8680;font-size:16px">Closed</b>'}</div></div>`;
   }).join("");
-  $("t-people").textContent = places.reduce((n, p) => n + p.waiting, 0);
-  const best = [...places].sort((a, b) => a.wait_mins - b.wait_mins)[0];
+  const open = places.filter((p) => p.is_open);
+  $("t-people").textContent = open.reduce((n, p) => n + p.waiting, 0);
+  const best = [...open].sort((a, b) => a.wait_mins - b.wait_mins)[0];
   if (best) { $("t-short").innerHTML = `<span class="${level(best.wait_mins)}">${waitText(best.wait_mins)}</span>`; $("t-short-l").textContent = `shortest · ${best.name}`; }
 }
 $("list").addEventListener("click", (e) => { const el = e.target.closest(".place"); if (el) select(Number(el.dataset.id), true); });
@@ -222,7 +231,7 @@ function locate(btn) {
 
 // ---------- Live data from Supabase ----------
 async function load() {
-  const { data, error } = await db.from("place_waits").select("id,name,type,lat,lng,address,avg_mins,demo,waiting,wait_mins");
+  const { data, error } = await db.from("place_waits").select("id,name,type,lat,lng,address,avg_mins,demo,waiting,wait_mins,opens,closes,is_open");
   if (error) { $("list").innerHTML = `<div class="card err">Couldn't load wait times. Retrying…</div>`; return; }
   allPlaces = data;
   applyCat();
@@ -247,6 +256,8 @@ setInterval(() => db.rpc("demo_tick"), 6000);
 
 new QRCode($("qr"), { text: location.origin + "/", width: 300, height: 300, colorDark: "#121212", colorLight: "#ffffff" });
 $("qr-close").onclick = () => $("qr-card").remove();
+const showToday = () => { $("today").textContent = todayLabel(); $("today2").textContent = todayLabel(); };
+showToday(); setInterval(showToday, 60000);
 initMap();
 load();
 </script>
