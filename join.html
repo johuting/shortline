@@ -168,7 +168,7 @@ function drawTakeBtn() { $("take").textContent = mode === "book" ? (slot ? `Book
 function saveBooking(v) { myBooking = v; if (v) localStorage.setItem(BKEY, JSON.stringify(v)); else localStorage.removeItem(BKEY); }
 $("bk-cancel").onclick = async () => {
   if (!confirm("Cancel this booking?")) return;
-  await db.rpc("cancel_booking", { p_booking: myBooking.id });
+  await db.rpc("cancel_booking", { p_booking: myBooking.id, p_secret: myBooking.secret });
   saveBooking(null); myBk = null; toast("Booking cancelled"); load();
 };
 
@@ -228,7 +228,7 @@ async function load() {
     const { data: b } = await db.from("bookings").select("id,starts_at,mins,party,status,service_name,ticket_id").eq("id", myBooking.id).maybeSingle();
     myBk = b;
     if (!b || b.status === "cancelled" || b.status === "no_show") { if (b) toast(b.status === "cancelled" ? "Your booking was cancelled." : "Your booking was marked as missed."); saveBooking(null); myBk = null; }
-    else if (b.status === "checked_in" && b.ticket_id) { mine = { id: b.ticket_id }; localStorage.setItem(KEY, JSON.stringify(mine)); saveBooking(null); myBk = null; finished = false; }
+    else if (b.status === "checked_in" && b.ticket_id) { mine = { id: b.ticket_id, secret: myBooking.secret }; localStorage.setItem(KEY, JSON.stringify(mine)); saveBooking(null); myBk = null; finished = false; }
   }
   if (!p) { $("ptype").textContent = "We couldn't find that place."; return; }
   place = p; tickets = t || [];
@@ -252,23 +252,23 @@ $("take").onclick = async () => {
     if (!slot) return toast("Pick a time.");
     if (!$("phone").value.trim()) { $("phone").focus(); return toast("Add a phone number so they can reach you about your booking."); }
     $("take").disabled = true;
-    const { data, error } = await db.rpc("book_slot", { p_place: placeId, p_starts: slot, p_service: service ? service.id : null, p_party: party, p_name: name, p_phone: $("phone").value.trim(), p_mkt: $("mkt").checked });
+    const { data, error } = await db.rpc("book_time", { p_place: placeId, p_starts: slot, p_service: service ? service.id : null, p_party: party, p_name: name, p_phone: $("phone").value.trim(), p_mkt: $("mkt").checked });
     $("take").disabled = false;
     if (error) { if (/Slot taken/.test(error.message)) { slot = null; loadSlots(); return toast("Someone just took that time. Pick another."); } return toast("Couldn't book. Try again."); }
-    saveBooking({ id: data.id }); myBk = data; slot = null;
+    saveBooking({ id: data.id, secret: data.secret }); myBk = data; slot = null;
     toast(`Booked for ${tWhen(data.starts_at)}`); render();
     return;
   }
   $("take").disabled = true;
-  const args = { p_place: placeId, p_name: name, p_phone: $("phone").value.trim(), p_party: party, p_marketing_ok: $("mkt").checked };
-  const { data, error } = service ? await db.rpc("join_queue_service", { ...args, p_service: service.id }) : await db.rpc("join_queue_full", args);
+  const args = { p_place: placeId, p_name: name, p_phone: $("phone").value.trim(), p_party: party, p_mkt: $("mkt").checked, p_service: service ? service.id : null };
+  const { data, error } = await db.rpc("take_ticket", args);
   $("take").disabled = false;
   if (error) { if (/Closed/.test(error.message)) { load(); return toast("Sorry, they've just closed for today."); } return toast("Couldn't take a ticket. Try again."); }
-  finished = false; mine = { id: data.id }; localStorage.setItem(KEY, JSON.stringify(mine));
+  finished = false; mine = { id: data.id, secret: data.secret }; localStorage.setItem(KEY, JSON.stringify(mine));
   tickets.push(data); render();
   toast(`You're #${data.number}. Keep this page open.`);
 };
-$("leave").onclick = async () => { if (!confirm("Leave the line?")) return; await db.rpc("leave_queue", { p_ticket: mine.id }); localStorage.removeItem(KEY); mine = null; load(); };
+$("leave").onclick = async () => { if (!confirm("Leave the line?")) return; await db.rpc("leave_queue", { p_ticket: mine.id, p_secret: mine.secret || null }); localStorage.removeItem(KEY); mine = null; load(); };
 $("ok").onclick = () => $("turn").classList.add("hidden");
 
 db.channel(`place-${placeId}`).on("postgres_changes", { event: "*", schema: "public", table: "tickets", filter: `place_id=eq.${placeId}` }, debounce(load, 150)).subscribe();

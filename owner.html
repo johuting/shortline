@@ -22,7 +22,7 @@
   .q > div { padding: 10px 14px; border-radius: 12px; background: var(--bg); font-weight: 800; display: flex; gap: 10px; align-items: center; }
   .q a { font-weight: 700; font-size: 13px; text-decoration: none; color: var(--accent); }
   .q.list { display: block; }
-  .q .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 12px; background: var(--bg); margin-bottom: 8px; }
+  .q .row, .bk .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 14px; border-radius: 12px; background: var(--bg); margin-bottom: 8px; }
   .row .who { flex: 1; min-width: 140px; } .row .who b { font-size: 18px; margin-right: 6px; } .row .acts { display: flex; gap: 6px; flex-wrap: wrap; }
   .serving .row { background: #fff; }
   .set { padding: 18px; margin-top: 20px; text-align: left; }
@@ -38,6 +38,18 @@
   .timer { font-size: 13px; font-weight: 700; margin-top: 2px; }
   .due { animation: due 1s ease infinite alternate; }
   @keyframes due { from { box-shadow: 0 0 0 0 rgba(59,91,253,.5); } to { box-shadow: 0 0 0 10px rgba(59,91,253,0); } }
+  .pri { font-size: 12px; font-weight: 800; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 99px; margin-right: 6px; white-space: nowrap; }
+  .bk { padding: 16px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { border: 1.5px solid var(--line); background: #fff; color: var(--ink); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .bk .row.dim { opacity: .55; }
+  .st { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 99px; margin-left: 4px; white-space: nowrap; }
+  .st-booked { color: var(--accent); background: var(--accent-soft); }
+  .st-checked_in { color: var(--go); background: var(--go-soft); }
+  .st-cancelled { color: var(--muted); background: var(--line); }
+  .st-no_show { color: var(--amber); background: var(--amber-soft); }
+  .st-late { color: #fff; background: var(--red); }
 </style>
 </head>
 <body>
@@ -56,6 +68,11 @@
       </div>
       <div class="sec" id="q-title">Waiting</div>
       <div class="card q list" id="queue"></div>
+      <div class="sec" id="bk-title">Bookings</div>
+      <div class="card bk">
+        <div class="chips" id="bk-days" role="tablist" aria-label="Booking day"></div>
+        <div id="bk-list"><div class="muted">Loading bookings…</div></div>
+      </div>
     </section>
     <aside class="card qr">
       <div class="sec" style="margin-top:0">Put this on your door</div>
@@ -89,9 +106,10 @@ const tel = (p) => p ? `<a class="btn btn-ghost btn-sm" href="tel:${esc(p.replac
 const dur = (t) => (t.mins || place.avg_mins) * (t.party || 1);
 const minsLeft = (t) => Math.ceil((new Date(t.called_at).getTime() + dur(t) * 60000 - Date.now()) / 60000);
 const svc = (t) => `<span class="svc-tag">${esc(t.service_name || "Visit")} · ${t.mins || place.avg_mins} min${(t.party || 1) > 1 ? ` × ${t.party}` : ""}</span>`;
-const who = (t, timer) => `<div class="who"><b>#${t.number}</b>${t.name ? esc(t.name) : '<span class="muted">No name</span>'} <span class="muted">👥 ${t.party || 1}</span> ${svc(t)}${timer && t.called_at ? (() => { const m = minsLeft(t); return `<div class="timer ${m <= 0 ? "r" : "g"}">${m > 0 ? `⏱ ${m} min left` : "⏱ Time's up"}</div>`; })() : ""}</div>`;
+const who = (t, timer) => `<div class="who"><b>#${t.number}</b>${t.priority ? '<span class="pri" title="Checked in from a booking">📅 Booked</span>' : ""}${t.name ? esc(t.name) : '<span class="muted">No name</span>'} <span class="muted">👥 ${t.party || 1}</span> ${svc(t)}${timer && t.called_at ? (() => { const m = minsLeft(t); return `<div class="timer ${m <= 0 ? "r" : "g"}">${m > 0 ? `⏱ ${m} min left` : "⏱ Time's up"}</div>`; })() : ""}</div>`;
 function render() {
-  const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => a.number - b.number);
+  // Checked-in bookings go first, the same order call_next serves them in
+  const waiting = tickets.filter((t) => t.status === "waiting").sort((a, b) => (b.priority === true) - (a.priority === true) || a.number - b.number);
   const called = tickets.filter((t) => t.status === "called").sort((a, b) => b.number - a.number);
   $("now-no").textContent = called.length ? called.map((t) => `#${t.number}`).join(" ") : "–";
   $("serving").innerHTML = called.map((t) => `<div class="row">${who(t, true)}<div class="acts">${tel(t.phone)}
@@ -143,6 +161,67 @@ function showHours() {
 }
 setInterval(() => place && showHours(), 60000);
 
+// ---------- Bookings ----------
+const TZ = () => (place && place.tz) || "America/Toronto";
+let bkDay = null, bookings = [], bkSeq = 0;
+// The next 7 days as YYYY-MM-DD in the place's time zone. Noon UTC keeps day sums clear of DST edges.
+function bkDays() {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TZ() });
+  const base = new Date(`${today}T12:00:00Z`);
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(base); d.setUTCDate(base.getUTCDate() + i);
+    const label = i === 0 ? "Today" : i === 1 ? "Tomorrow" : d.toLocaleDateString("en-CA", { timeZone: "UTC", weekday: "short", day: "numeric" });
+    return { day: d.toISOString().slice(0, 10), label };
+  });
+}
+function drawDays() {
+  const days = bkDays();
+  if (!days.some((d) => d.day === bkDay)) bkDay = days[0].day;  // first load, or the date rolled over
+  $("bk-days").innerHTML = days.map((d) => `<button type="button" class="chip ${d.day === bkDay ? "on" : ""}" role="tab" aria-selected="${d.day === bkDay}" data-day="${d.day}">${esc(d.label)}</button>`).join("");
+}
+const BK_STATUS = { booked: "Booked", checked_in: "Checked in", cancelled: "Cancelled", no_show: "No-show" };
+function renderBookings() {
+  const isToday = bkDay === bkDays()[0].day;
+  $("bk-title").textContent = bookings.length ? `Bookings · ${bookings.length}` : "Bookings";
+  $("bk-list").innerHTML = bookings.length ? bookings.map((b) => {
+    const time = new Date(b.starts_at).toLocaleTimeString("en-CA", { timeZone: TZ(), hour: "numeric", minute: "2-digit" });
+    const open = b.status === "booked";
+    const late = open && isToday && Date.now() > new Date(b.starts_at).getTime() + 15 * 60000;
+    const acts = !open ? "" : isToday
+      ? `<button class="btn btn-go btn-sm" data-bk="check_in" data-id="${b.id}">✓ Check in</button>
+         <button class="btn btn-ghost btn-sm" data-bk="no_show" data-id="${b.id}">No-show</button>
+         <button class="btn btn-ghost btn-sm" data-bk="cancel" data-id="${b.id}">Cancel</button>`
+      : `<button class="btn btn-ghost btn-sm" data-bk="cancel" data-id="${b.id}">Cancel</button>`;
+    return `<div class="row ${open ? "" : "dim"}"><div class="who"><b>${esc(time)}</b>${b.name ? esc(b.name) : '<span class="muted">No name</span>'} <span class="muted">👥 ${b.party || 1}</span> ${svc(b)}<span class="st st-${esc(b.status)}">${esc(BK_STATUS[b.status] || b.status)}</span>${late ? '<span class="st st-late">Late</span>' : ""}</div><div class="acts">${tel(b.phone)}${acts}</div></div>`;
+  }).join("") : '<div class="muted">No bookings for this day.</div>';
+}
+async function loadBookings() {
+  drawDays();
+  const seq = ++bkSeq, day = bkDay;
+  const { data, error } = await db.rpc("desk_bookings", { p_place: placeId, p_key: key, p_day: day });
+  if (seq !== bkSeq) return;  // a newer load (e.g. another day chip) has started
+  if (error) { $("bk-list").innerHTML = '<div class="muted">Couldn\'t load bookings. Retrying in a minute.</div>'; return; }
+  bookings = data || []; renderBookings();
+}
+$("bk-days").onclick = (e) => {
+  const c = e.target.closest("button[data-day]"); if (!c || c.dataset.day === bkDay) return;
+  bkDay = c.dataset.day; bookings = []; $("bk-list").innerHTML = '<div class="muted">Loading bookings…</div>';
+  loadBookings();
+};
+const BK_DONE = { check_in: "Checked in. They're at the front of the line.", no_show: "Marked as no-show", cancel: "Booking cancelled" };
+const BK_ERR = { "Not today": "Check-in only works on the day of the booking", Closed: "You're closed right now, so check-in is off", "Not bookable": "This booking was already handled" };
+$("bk-list").onclick = async (e) => {
+  const b = e.target.closest("button[data-bk]"); if (!b) return;
+  const act = b.dataset.bk, bk = bookings.find((x) => x.id === b.dataset.id);
+  if (act === "cancel" && !confirm(`Cancel ${bk && bk.name ? `${bk.name}'s` : "this"} booking? This can't be undone.`)) return;
+  b.closest(".acts").querySelectorAll("button").forEach((x) => (x.disabled = true));
+  const { data, error } = await db.rpc("desk_booking_action", { p_place: placeId, p_key: key, p_booking: b.dataset.id, p_action: act });
+  // no_show and cancel only change a booking that is still 'booked'; otherwise the row comes back empty
+  const handled = !error && data && data.status && data.status !== "booked";
+  toast(error ? BK_ERR[error.message] || "That didn't work. Try again." : handled ? BK_DONE[act] : BK_ERR["Not bookable"]);
+  loadBookings(); load();
+};
+
 // ---------- Services ----------
 let services = [];
 function drawSvc() {
@@ -180,8 +259,12 @@ $("next").onclick = async () => {
   $("ptype").textContent = `${ICON[p.type] || "🏪"} ${p.type} · ${p.address}`; $("pname").textContent = p.name; fillSettings();
   new QRCode($("qr"), { text: `${location.origin}/join.html?p=${placeId}`, width: 400, height: 400, colorDark: "#121212", colorLight: "#ffffff" });
   loadSvc(); setInterval(() => tickets.length && render(), 20000);
-  db.channel(`desk-${placeId}`).on("postgres_changes", { event: "*", schema: "public", table: "tickets", filter: `place_id=eq.${placeId}` }, debounce(load, 150)).subscribe();
-  load();
+  db.channel(`desk-${placeId}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "tickets", filter: `place_id=eq.${placeId}` }, debounce(load, 150))
+    .on("postgres_changes", { event: "*", schema: "public", table: "bookings", filter: `place_id=eq.${placeId}` }, debounce(loadBookings, 300))
+    .subscribe();
+  load(); loadBookings();
+  setInterval(loadBookings, 60000);  // keeps "Late" badges and the day chips current
 })();
 </script>
 </body>
