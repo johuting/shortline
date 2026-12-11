@@ -125,6 +125,7 @@ function render() {
   const people = (list) => list.reduce((n, t) => n + (t.party || 1), 0);
   $("s-waiting").textContent = people(waiting);
   $("s-wait").textContent = leftNow() + waiting.reduce((n, t) => n + dur(t), 0);
+  if (!place.is_open && !mine) { $("s-waiting").textContent = "–"; $("s-wait").textContent = "–"; }
   if (!mine) return show(finished ? "v-done" : place.is_open ? "v-take" : "v-closed");
   const me = tickets.find((t) => t.id === mine.id);
   if (!me || me.status === "served" || me.status === "left") { if (me) { localStorage.removeItem(KEY); mine = null; finished = true; } return show(me ? "v-done" : "v-take"); }
